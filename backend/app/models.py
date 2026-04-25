@@ -6,11 +6,24 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 
-class Zettel(BaseModel):
+class TagNode(BaseModel):
+    id: str
+    name: str
+    description: str = ""
+    category: str | None = None
+    parent_ids: list[str] = Field(default_factory=list)
+    child_ids: list[str] = Field(default_factory=list)
+    related_ids: list[str] = Field(default_factory=list)
+    weight: float = 1
+    color: str | None = None
+
+
+class ZettelNode(BaseModel):
     id: str
     title: str
     url: str
-    tags: list[str] = Field(default_factory=list)
+    tag_ids: list[str] = Field(default_factory=list)
+    tags: list[TagNode] = Field(default_factory=list)
     confidence: float = 3
     type: str | None = None
     domain: list[str] = Field(default_factory=list)
@@ -18,10 +31,15 @@ class Zettel(BaseModel):
     manual_links: list[str] = Field(default_factory=list)
     relation_type: str | None = None
     project: list[str] = Field(default_factory=list)
+    source: list[str] = Field(default_factory=list)
     cluster: list[str] = Field(default_factory=list)
     graph_x: float | None = None
     graph_y: float | None = None
     last_edited_time: str | None = None
+
+
+class Zettel(ZettelNode):
+    pass
 
 
 class GraphPosition(BaseModel):
@@ -33,6 +51,9 @@ class GraphNode(BaseModel):
     id: str
     label: str
     url: str
+    tag_ids: list[str] = Field(default_factory=list)
+    tag_names: list[str] = Field(default_factory=list)
+    tag_categories: list[str] = Field(default_factory=list)
     tags: list[str] = Field(default_factory=list)
     confidence: float
     type: str | None = None
@@ -51,9 +72,15 @@ class GraphEdge(BaseModel):
     source: str
     target: str
     weight: float
-    kind: Literal["auto", "manual"]
+    kind: Literal["exact-tag", "hierarchical-tag", "related-tag", "manual", "merged"]
+    relation_type: str | None = None
     edge_type: str
+    shared_tag_ids: list[str] = Field(default_factory=list)
+    shared_tag_names: list[str] = Field(default_factory=list)
     shared_tags: list[str] = Field(default_factory=list)
+    evidence_kinds: list[str] = Field(default_factory=list)
+    style: Literal["solid", "dashed", "dotted"] = "solid"
+    has_manual: bool = False
     strength: Literal["thin", "medium", "strong"]
     is_contradiction: bool = False
 
@@ -61,6 +88,7 @@ class GraphEdge(BaseModel):
 class GraphResponse(BaseModel):
     nodes: list[GraphNode]
     edges: list[GraphEdge]
+    tags: list[TagNode] = Field(default_factory=list)
     generated_at: datetime
     skipped_dense_tags: list[str] = Field(default_factory=list)
 
@@ -69,7 +97,7 @@ class RelatedNode(BaseModel):
     id: str
     label: str
     weight: float
-    kind: Literal["auto", "manual"]
+    kind: Literal["exact-tag", "hierarchical-tag", "related-tag", "manual", "merged"]
     edge_type: str
 
 

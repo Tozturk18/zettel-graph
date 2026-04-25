@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { graphApi } from "./api/graph";
-import { AuthPanel } from "./components/AuthPanel";
-import { FilterBar } from "./components/FilterBar";
-import { GraphView } from "./components/GraphView";
-import { Legend } from "./components/Legend";
-import { SidePanel } from "./components/SidePanel";
+import { DetailsPanel } from "./components/DetailsPanel";
+import { GraphCanvas } from "./components/GraphCanvas";
+import { Sidebar } from "./components/Sidebar";
 import { Toolbar } from "./components/Toolbar";
 import type {
+  EdgeKind,
   FilterOptions,
   FilterState,
   FilteredGraph,
@@ -17,22 +16,29 @@ import type {
   LayoutName,
   NotionAuthStatus,
   NotionDatabaseOption,
+  TagNode,
 } from "./types/graph";
 
 const defaultFilters: FilterState = {
   query: "",
   tag: "",
+  tagCategory: "",
   domain: "",
+  project: "",
   type: "",
   status: "",
   showAuto: true,
   showManual: true,
+  showExact: true,
+  showHierarchy: true,
+  showRelated: true,
 };
 
 export default function App() {
   const [graph, setGraph] = useState<GraphResponse | null>(null);
   const [filters, setFilters] = useState<FilterState>(defaultFilters);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [detailsCollapsed, setDetailsCollapsed] = useState(true);
   const [layoutName, setLayoutName] = useState<LayoutName>("cose");
   const [fitSignal, setFitSignal] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -41,25 +47,6 @@ export default function App() {
   const [syncStatus, setSyncStatus] = useState("");
   const [authStatus, setAuthStatus] = useState<NotionAuthStatus | null>(null);
   const [databases, setDatabases] = useState<NotionDatabaseOption[]>([]);
-
-  const loadGraph = useCallback(async (showLoading = true) => {
-    if (showLoading) {
-      setLoading(true);
-    }
-    setError(null);
-    try {
-      const response = await graphApi.graph();
-      setGraph(response);
-      setSyncStatus(`Loaded ${response.nodes.length} zettels`);
-    } catch (err) {
-      setGraph(null);
-      setError(err instanceof Error ? err.message : "Unable to load graph.");
-    } finally {
-      if (showLoading) {
-        setLoading(false);
-      }
-    }
-  }, []);
 
   const loadDatabases = useCallback(async () => {
     setAuthLoading(true);
@@ -144,6 +131,7 @@ export default function App() {
         const status = await graphApi.authStatus();
         setAuthStatus(status);
         setGraph(null);
+        setSelectedNodeId(null);
         setSyncStatus(`${result.selected_database_title || "Database"} selected. Sync Notion.`);
       } catch (err) {
         setError(err instanceof Error ? err.message : "Unable to select database.");
@@ -194,10 +182,20 @@ export default function App() {
     () => graph?.nodes.find((node) => node.id === selectedNodeId) ?? null,
     [graph, selectedNodeId],
   );
+  const selectedTags = useMemo(
+    () => buildSelectedTags(graph, selectedNode),
+    [graph, selectedNode],
+  );
   const related = useMemo(
     () => buildRelatedNodes(graph, selectedNodeId),
     [graph, selectedNodeId],
   );
+
+  useEffect(() => {
+    if (selectedNodeId) {
+      setDetailsCollapsed(false);
+    }
+  }, [selectedNodeId]);
 
   useEffect(() => {
     if (!selectedNodeId) {
@@ -214,81 +212,72 @@ export default function App() {
   }, []);
 
   return (
-    <div className="app-shell">
-      <header className="topbar">
-        <div>
-          <p className="eyebrow">Notion Zettelkasten</p>
-          <h1>Zettel Graph</h1>
-        </div>
+    <div className={`app-shell ${detailsCollapsed ? "details-is-collapsed" : ""}`}>
+      <Sidebar
+        authStatus={authStatus}
+        databases={databases}
+        authLoading={authLoading}
+        filters={filters}
+        options={options}
+        loading={loading}
+        syncStatus={syncStatus}
+        visibleNodeCount={filteredGraph.nodes.length}
+        visibleEdgeCount={filteredGraph.edges.length}
+        totalNodeCount={graph?.nodes.length ?? 0}
+        totalEdgeCount={graph?.edges.length ?? 0}
+        onConnectNotion={connectNotion}
+        onRefreshDatabases={loadDatabases}
+        onSelectDatabase={selectDatabase}
+        onDisconnectNotion={disconnectNotion}
+        onFilterChange={setFilters}
+        onClearFilters={() => setFilters(defaultFilters)}
+      />
+
+      <main className="graph-workspace" aria-busy={loading}>
         <Toolbar
           layoutName={layoutName}
+          loading={loading}
           onLayoutChange={setLayoutName}
           onFit={() => setFitSignal((value) => value + 1)}
+          onSync={syncGraph}
         />
-      </header>
-
-      <main className="workspace">
-        <div className="left-rail">
-          <AuthPanel
-            status={authStatus}
-            databases={databases}
-            loading={authLoading}
-            onConnect={connectNotion}
-            onRefreshDatabases={loadDatabases}
-            onSelectDatabase={selectDatabase}
-            onDisconnect={disconnectNotion}
-          />
-          <FilterBar
-            filters={filters}
-            options={options}
-            loading={loading}
-            syncStatus={syncStatus}
-            visibleNodeCount={filteredGraph.nodes.length}
-            visibleEdgeCount={filteredGraph.edges.length}
-            totalNodeCount={graph?.nodes.length ?? 0}
-            totalEdgeCount={graph?.edges.length ?? 0}
-            onChange={setFilters}
-            onSync={syncGraph}
-          />
-        </div>
-
-        <section className="graph-stage" aria-busy={loading}>
-          {error && <div className="error-banner">{error}</div>}
-          {!graph && !error && <div className="loading-state">Loading graph</div>}
-          {graph && (
-            <GraphView
-              graph={filteredGraph}
-              layoutName={layoutName}
-              fitSignal={fitSignal}
-              selectedNodeId={selectedNodeId}
-              onSelectNode={setSelectedNodeId}
-              onOpenPage={openPage}
-            />
-          )}
-        </section>
-
-        <div className="right-rail">
-          <SidePanel
-            selectedNode={selectedNode}
-            related={related}
+        {error && <div className="error-banner">{error}</div>}
+        {!graph && !error && <div className="loading-state">Loading graph</div>}
+        {graph && (
+          <GraphCanvas
+            graph={filteredGraph}
+            layoutName={layoutName}
+            fitSignal={fitSignal}
+            selectedNodeId={selectedNodeId}
             onSelectNode={setSelectedNodeId}
             onOpenPage={openPage}
           />
-          <Legend />
-        </div>
+        )}
       </main>
+
+      <DetailsPanel
+        selectedNode={selectedNode}
+        selectedTags={selectedTags}
+        related={related}
+        collapsed={detailsCollapsed}
+        onToggleCollapsed={() => setDetailsCollapsed((value) => !value)}
+        onSelectNode={setSelectedNodeId}
+        onOpenPage={openPage}
+      />
     </div>
   );
 }
 
 function buildFilterOptions(graph: GraphResponse | null): FilterOptions {
   if (!graph) {
-    return { tags: [], domains: [], types: [], statuses: [] };
+    return { tags: [], tagCategories: [], domains: [], projects: [], types: [], statuses: [] };
   }
 
   return {
-    tags: uniqueSorted(graph.nodes.flatMap((node) => node.tags)),
+    tags: uniqueSorted(graph.nodes.flatMap((node) => node.tag_names.length ? node.tag_names : node.tags)),
+    tagCategories: uniqueSorted(graph.nodes.flatMap((node) => node.tag_categories)),
     domains: uniqueSorted(graph.nodes.flatMap((node) => node.domain)),
+    projects: uniqueSorted(graph.nodes.flatMap((node) => node.project)),
     types: uniqueSorted(graph.nodes.flatMap((node) => (node.type ? [node.type] : []))),
     statuses: uniqueSorted(graph.nodes.flatMap((node) => (node.status ? [node.status] : []))),
   };
@@ -306,23 +295,24 @@ function filterGraph(graph: GraphResponse | null, filters: FilterState): Filtere
     if (!visibleIds.has(edge.source) || !visibleIds.has(edge.target)) {
       return false;
     }
-    if (edge.kind === "auto" && !filters.showAuto) {
-      return false;
-    }
-    if (edge.kind === "manual" && !filters.showManual) {
-      return false;
-    }
-    return true;
+    return edgeVisible(edge, filters);
   });
 
   return { nodes, edges };
 }
 
 function nodeMatches(node: GraphNode, filters: FilterState, query: string): boolean {
-  if (filters.tag && !node.tags.includes(filters.tag)) {
+  const tagNames = node.tag_names.length ? node.tag_names : node.tags;
+  if (filters.tag && !tagNames.includes(filters.tag)) {
+    return false;
+  }
+  if (filters.tagCategory && !node.tag_categories.includes(filters.tagCategory)) {
     return false;
   }
   if (filters.domain && !node.domain.includes(filters.domain)) {
+    return false;
+  }
+  if (filters.project && !node.project.includes(filters.project)) {
     return false;
   }
   if (filters.type && node.type !== filters.type) {
@@ -339,14 +329,41 @@ function nodeMatches(node: GraphNode, filters: FilterState, query: string): bool
     node.label,
     node.type ?? "",
     node.status ?? "",
-    ...node.tags,
+    ...tagNames,
+    ...node.tag_categories,
     ...node.domain,
     ...node.project,
     ...node.cluster,
-  ]
-    .join(" ")
-    .toLowerCase();
-  return searchable.includes(query);
+  ];
+  return query
+    .split(/\s+/)
+    .filter(Boolean)
+    .every((term) => searchable.some((value) => fuzzyIncludes(value, term)));
+}
+
+function edgeVisible(edge: GraphEdge, filters: FilterState): boolean {
+  const evidence = (edge.evidence_kinds.length ? edge.evidence_kinds : [edge.kind]) as EdgeKind[];
+  const hasManual = edge.has_manual || evidence.includes("manual");
+  const hasExact = evidence.includes("exact-tag");
+  const hasHierarchy = evidence.includes("hierarchical-tag");
+  const hasRelated = evidence.includes("related-tag");
+
+  if (hasManual && !filters.showManual) {
+    return false;
+  }
+  if (hasExact && !filters.showExact) {
+    return false;
+  }
+  if (hasHierarchy && !filters.showHierarchy) {
+    return false;
+  }
+  if (hasRelated && !filters.showRelated) {
+    return false;
+  }
+  if (!hasManual && !hasExact && !hasHierarchy && !hasRelated) {
+    return filters.showAuto;
+  }
+  return true;
 }
 
 function buildRelatedNodes(graph: GraphResponse | null, selectedNodeId: string | null) {
@@ -365,6 +382,33 @@ function buildRelatedNodes(graph: GraphResponse | null, selectedNodeId: string |
       return node ? [{ node, edge }] : [];
     })
     .sort((a, b) => b.edge.weight - a.edge.weight || a.node.label.localeCompare(b.node.label));
+}
+
+function buildSelectedTags(graph: GraphResponse | null, selectedNode: GraphNode | null): TagNode[] {
+  if (!graph || !selectedNode) {
+    return [];
+  }
+  const tagById = new Map(graph.tags.map((tag) => [tag.id, tag]));
+  return selectedNode.tag_ids
+    .map((tagId) => tagById.get(tagId))
+    .filter((tag): tag is TagNode => Boolean(tag));
+}
+
+function fuzzyIncludes(value: string, query: string) {
+  const text = value.toLowerCase();
+  if (text.includes(query)) {
+    return true;
+  }
+  let index = 0;
+  for (const char of text) {
+    if (char === query[index]) {
+      index += 1;
+    }
+    if (index === query.length) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function uniqueSorted(values: string[]) {

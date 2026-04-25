@@ -6,9 +6,9 @@ import time
 from pathlib import Path
 from typing import TypeVar
 
-from pydantic import BaseModel, TypeAdapter
+from pydantic import BaseModel, TypeAdapter, ValidationError
 
-from app.models import GraphResponse, NotionAuthorization, Zettel
+from app.models import GraphResponse, NotionAuthorization, TagNode, Zettel
 
 ModelT = TypeVar("ModelT", bound=BaseModel)
 
@@ -80,7 +80,24 @@ class GraphCache:
         payload = self.get_json("zettels", max_age_seconds)
         if payload is None:
             return None
-        return TypeAdapter(list[Zettel]).validate_python(payload)
+        try:
+            return TypeAdapter(list[Zettel]).validate_python(payload)
+        except ValidationError:
+            self.delete("zettels")
+            return None
+
+    def set_tags(self, tags: list[TagNode]) -> None:
+        self.set_json("tags", [tag.model_dump(mode="json") for tag in tags])
+
+    def get_tags(self, max_age_seconds: int | None = None) -> list[TagNode] | None:
+        payload = self.get_json("tags", max_age_seconds)
+        if payload is None:
+            return None
+        try:
+            return TypeAdapter(list[TagNode]).validate_python(payload)
+        except ValidationError:
+            self.delete("tags")
+            return None
 
     def set_graph(self, graph: GraphResponse) -> None:
         self.set_json("graph", graph.model_dump(mode="json"))
@@ -89,7 +106,11 @@ class GraphCache:
         payload = self.get_json("graph", max_age_seconds)
         if payload is None:
             return None
-        return GraphResponse.model_validate(payload)
+        try:
+            return GraphResponse.model_validate(payload)
+        except ValidationError:
+            self.delete("graph")
+            return None
 
     def set_oauth_state(self, state: str) -> None:
         self.set_json("notion_oauth_state", {"state": state})

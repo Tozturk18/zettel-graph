@@ -3,29 +3,25 @@ export function Legend() {
     <section className="legend-panel" aria-label="Graph legend">
       <h2>Legend</h2>
       <div className="legend-list">
+        <LegendRow className="exact" label="Exact tag" />
+        <LegendRow className="hierarchy" label="Parent/child" />
+        <LegendRow className="related" label="Related tag" />
+        <LegendRow className="manual" label="Manual link" />
+        <LegendRow className="contradiction" label="Contradiction" />
         <div className="legend-item">
           <span className="legend-node" />
-          <span>Node color: domain or project</span>
-        </div>
-        <div className="legend-item">
-          <span className="legend-line auto" />
-          <span>Auto edge: shared tags</span>
-        </div>
-        <div className="legend-item">
-          <span className="legend-line manual" />
-          <span>Manual edge: explicit relation</span>
-        </div>
-        <div className="legend-item">
-          <span className="legend-line contradiction" />
-          <span>Contradiction: dashed red</span>
-        </div>
-        <div className="legend-item thickness">
-          <span className="thin" />
-          <span className="medium" />
-          <span className="strong" />
-          <span>Weight controls thickness</span>
+          <span>Note size = connections</span>
         </div>
       </div>
     </section>
+  );
+}
+
+function LegendRow({ className, label }: { className: string; label: string }) {
+  return (
+    <div className="legend-item">
+      <span className={`legend-line ${className}`} />
+      <span>{label}</span>
+    </div>
   );
 }

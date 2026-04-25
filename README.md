@@ -9,10 +9,10 @@ The app connects to Notion with OAuth, lets you choose an accessible "Zettels" d
 - Notion OAuth connection flow
 - Database picker for accessible Notion databases
 - Notion API sync for a configurable Zettels database
-- Backend graph generation with tag-indexed automatic edges
+- Backend graph generation from a relation-based Tags DB
 - Manual relation edges from a Notion relation property
 - SQLite cache with configurable TTL
-- Search and filters for tags, domain, type, and status
+- Search and filters for tags, tag categories, domain, project, type, and status
 - Toggle automatic and manual edges
 - Click nodes for details, double-click nodes to open Notion
 - Responsive UI that can be embedded in Notion as a public URL
@@ -44,26 +44,39 @@ frontend/
     styles/
 ```
 
-## Notion Database
+## Notion Databases
 
-All property names are configurable through environment variables.
+The graph expects Zettel tags to live in a dedicated Tags DB. Zettels, Projects, and Papers should all relate to the same Tags DB through a `Tags` relation property. This uses normal Notion databases and relation properties; a paid Notion account is not required.
 
-Required defaults:
+All property and database names are configurable through environment variables.
 
-- `Name`: title
-- `Tags`: multi-select
+Zettels DB defaults:
+
+- `Title`: title
+- `Tags`: relation to Tags DB
 - `Confidence`: number from 1 to 5
-
-Optional defaults:
-
 - `Type`: select
 - `Domain`: multi-select
 - `Status`: select
-- `Manual Links`: relation to the same database
+- `Links`: relation to the same Zettels DB for manual links
 - `Relation Type`: select
-- `Project`: select, multi-select, text, or relation
+- `Project`: relation to Projects
+- `Source`: relation to Research Papers
 - `Graph X` / `Graph Y`: number
 - `Cluster`: multi-select, select, or text
+
+Tags DB defaults:
+
+- `Name`: title
+- `Description`: text
+- `Category`: select
+- `Parent Tag`: relation to Tags DB
+- `Child Tags`: relation to Tags DB
+- `Related Tags`: relation to Tags DB
+- `Weight`: number from 1 to 5
+- `Color`: select
+
+Projects and Papers can also use a `Tags` relation to the Tags DB. The current workspace has reciprocal `Zettels` and `Papers` relations in Tags DB; Projects has a `Tags` relation to Tags DB but no visible reciprocal `Projects` property in Tags DB.
 
 ## Backend Setup
 
@@ -89,6 +102,12 @@ NOTION_OAUTH_CLIENT_SECRET=your-client-secret
 NOTION_OAUTH_REDIRECT_URI=http://localhost:8000/api/auth/notion/callback
 FRONTEND_URL=http://localhost:5173
 CACHE_TTL_SECONDS=300
+NOTION_TAG_MODE=relation
+NOTION_TAGS_DATABASE_ID=your-tags-database-id
+DENSE_TAG_NODE_CAP=75
+ENABLE_EXACT_TAG_EDGES=true
+ENABLE_HIERARCHICAL_TAG_EDGES=true
+ENABLE_RELATED_TAG_EDGES=true
 ```
 
 Run the API:
@@ -142,29 +161,44 @@ The script frees ports `8000` and `5173`, starts FastAPI and Vite, and stops bot
 4. After redirect, choose the Zettels database from the app's Notion panel.
 5. Click `Sync`.
 
-The backend stores the OAuth access token, refresh token, workspace metadata, and selected database ID in the local SQLite cache. Secrets never go to the frontend.
+The backend stores the OAuth access token, refresh token, workspace metadata, and selected Zettels database ID in the local SQLite cache. Secrets never go to the frontend. `NOTION_TAGS_DATABASE_ID` still needs to be set in the backend environment so tag relation IDs can be resolved to Tags DB metadata.
 
 The app currently uses Notion API version `2022-06-28` so it can keep using the database query endpoint from the original MVP scope. Newer Notion API versions split databases and data sources; future work can migrate the query layer to data sources.
 
 ## Graph Logic
 
-Automatic edges are created when two zettels share at least one tag. The backend indexes nodes by tag and only generates pairs inside each tag bucket. Tags attached to more than `DENSE_TAG_NODE_CAP` nodes are skipped to avoid dense, low-signal edge explosions.
+Automatic edges are created from structured Tags DB relations:
 
-Manual edges come from the configured relation property and override automatic edges for the same pair. If the relation type contains `contradiction`, the edge is marked as red and dashed for the frontend.
+- Exact shared tags create the strongest automatic discovery links.
+- Parent/child tag matches create weaker semantic hints.
+- Related tag matches create weaker semantic hints.
+- Manual links remain the strongest explicit reasoning links and merge with automatic evidence for the same pair.
+
+Tags attached to more than `DENSE_TAG_NODE_CAP` zettels are skipped for exact tag edges to avoid dense, low-signal edge explosions.
+
+If the manual relation type contains `contradiction`, the edge is marked as red and dashed for the frontend.
 
 Weight formula:
 
 ```text
-tag_similarity = shared_tags / sqrt(tag_count_a * tag_count_b)
+exact_tag_score = shared_exact_tags / sqrt(tag_count_a * tag_count_b)
+hierarchy_score = parent_child_matches / sqrt(tag_count_a * tag_count_b)
+related_tag_score = related_tag_matches / sqrt(tag_count_a * tag_count_b)
 confidence_boost = ((conf_a + conf_b) / 2) / 5
 manual_boost = 1 if manual else 0
+tag_weight_boost = average matched tag weight normalized to 0-1
 
 weight = min(1.0,
-  0.55 * tag_similarity +
-  0.30 * confidence_boost +
+  0.45 * exact_tag_score +
+  0.20 * hierarchy_score +
+  0.15 * related_tag_score +
+  0.15 * confidence_boost +
+  0.20 * tag_weight_boost +
   0.50 * manual_boost
 )
 ```
+
+Set `NOTION_TAG_MODE=multi_select` only for legacy databases that still store tags as a Zettel multi-select property.
 
 ## Embed In Notion
 

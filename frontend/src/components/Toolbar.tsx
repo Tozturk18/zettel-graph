@@ -1,17 +1,19 @@
-import { CircleDot, Grid3X3, Maximize2, Network } from "lucide-react";
+import { CircleDot, Grid3X3, Maximize2, Network, RefreshCw } from "lucide-react";
 
 import type { LayoutName } from "../types/graph";
 
 interface ToolbarProps {
   layoutName: LayoutName;
+  loading: boolean;
   onLayoutChange: (layoutName: LayoutName) => void;
   onFit: () => void;
+  onSync: () => void;
 }
 
-export function Toolbar({ layoutName, onLayoutChange, onFit }: ToolbarProps) {
+export function Toolbar({ layoutName, loading, onLayoutChange, onFit, onSync }: ToolbarProps) {
   return (
     <div className="graph-toolbar" aria-label="Graph controls">
-      <div className="segmented-control">
+      <div className="segmented-control" aria-label="Layout">
         <button
           className={layoutName === "cose" ? "active" : ""}
           onClick={() => onLayoutChange("cose")}
@@ -37,8 +39,13 @@ export function Toolbar({ layoutName, onLayoutChange, onFit }: ToolbarProps) {
           <Grid3X3 size={16} />
         </button>
       </div>
-      <button className="icon-button" onClick={onFit} title="Fit graph" aria-label="Fit graph">
-        <Maximize2 size={16} />
+      <button className="button subtle-button" onClick={onFit}>
+        <Maximize2 size={15} />
+        <span>Reset View</span>
+      </button>
+      <button className="button primary-button" onClick={onSync} disabled={loading}>
+        <RefreshCw size={15} className={loading ? "spin" : ""} />
+        <span>Sync</span>
       </button>
     </div>
   );

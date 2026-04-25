@@ -1,6 +1,19 @@
-export type EdgeKind = "auto" | "manual";
+export type EdgeKind = "exact-tag" | "hierarchical-tag" | "related-tag" | "manual" | "merged";
 export type EdgeStrength = "thin" | "medium" | "strong";
+export type EdgeStyle = "solid" | "dashed" | "dotted";
 export type LayoutName = "cose" | "circle" | "grid";
+
+export interface TagNode {
+  id: string;
+  name: string;
+  description: string;
+  category: string | null;
+  parent_ids: string[];
+  child_ids: string[];
+  related_ids: string[];
+  weight: number;
+  color: string | null;
+}
 
 export interface GraphPosition {
   x: number;
@@ -11,6 +24,9 @@ export interface GraphNode {
   id: string;
   label: string;
   url: string;
+  tag_ids: string[];
+  tag_names: string[];
+  tag_categories: string[];
   tags: string[];
   confidence: number;
   type: string | null;
@@ -30,8 +46,14 @@ export interface GraphEdge {
   target: string;
   weight: number;
   kind: EdgeKind;
+  relation_type: string | null;
   edge_type: string;
+  shared_tag_ids: string[];
+  shared_tag_names: string[];
   shared_tags: string[];
+  evidence_kinds: EdgeKind[];
+  style: EdgeStyle;
+  has_manual: boolean;
   strength: EdgeStrength;
   is_contradiction: boolean;
 }
@@ -39,6 +61,7 @@ export interface GraphEdge {
 export interface GraphResponse {
   nodes: GraphNode[];
   edges: GraphEdge[];
+  tags: TagNode[];
   generated_at: string;
   skipped_dense_tags: string[];
 }
@@ -55,7 +78,8 @@ export interface ZettelDetail {
   id: string;
   title: string;
   url: string;
-  tags: string[];
+  tag_ids: string[];
+  tags: TagNode[];
   confidence: number;
   type: string | null;
   domain: string[];
@@ -63,6 +87,7 @@ export interface ZettelDetail {
   manual_links: string[];
   relation_type: string | null;
   project: string[];
+  source: string[];
   cluster: string[];
   graph_x: number | null;
   graph_y: number | null;
@@ -123,16 +148,23 @@ export interface SelectDatabaseResult {
 export interface FilterState {
   query: string;
   tag: string;
+  tagCategory: string;
   domain: string;
+  project: string;
   type: string;
   status: string;
   showAuto: boolean;
   showManual: boolean;
+  showExact: boolean;
+  showHierarchy: boolean;
+  showRelated: boolean;
 }
 
 export interface FilterOptions {
   tags: string[];
+  tagCategories: string[];
   domains: string[];
+  projects: string[];
   types: string[];
   statuses: string[];
 }

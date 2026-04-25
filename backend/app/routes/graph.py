@@ -4,7 +4,7 @@ from httpx import HTTPError
 from app.cache import GraphCache
 from app.config import get_settings
 from app.graph_builder import build_graph
-from app.models import GraphResponse, RelatedNode, Zettel, ZettelDetail
+from app.models import GraphResponse, RelatedNode, TagNode, Zettel, ZettelDetail
 from app.notion_client import NotionConfigurationError, NotionZettelClient, resolve_notion_connection
 
 router = APIRouter()
@@ -32,7 +32,8 @@ async def get_zettel(zettel_id: str) -> ZettelDetail:
     if zettel is None:
         raise HTTPException(status_code=404, detail="Zettel not found.")
 
-    graph = cache.get_graph() or build_graph(zettels, dense_tag_node_cap=settings.dense_tag_node_cap)
+    tags = cache.get_tags() or []
+    graph = cache.get_graph() or _build_graph(settings, zettels, tags)
     labels = {node.id: node.label for node in graph.nodes}
     related: list[RelatedNode] = []
     for edge in graph.edges:
@@ -65,23 +66,28 @@ async def _load_or_refresh_graph() -> GraphResponse:
         return cached_graph
 
     zettels = cache.get_zettels(max_age_seconds=settings.cache_ttl_seconds)
-    if zettels is None:
-        zettels = await _fetch_zettels_from_notion(settings, cache)
+    tags = cache.get_tags(max_age_seconds=settings.cache_ttl_seconds)
+    if zettels is None or tags is None:
+        zettels, tags = await _fetch_graph_data_from_notion(settings, cache)
         cache.set_zettels(zettels)
+        cache.set_tags(tags)
 
-    graph = build_graph(zettels, dense_tag_node_cap=settings.dense_tag_node_cap)
+    graph = _build_graph(settings, zettels, tags)
     cache.set_graph(graph)
     return graph
 
 
-async def _fetch_zettels_from_notion(settings, cache: GraphCache) -> list[Zettel]:
+async def _fetch_graph_data_from_notion(
+    settings,
+    cache: GraphCache,
+) -> tuple[list[Zettel], list[TagNode]]:
     try:
         connection = resolve_notion_connection(settings, cache)
         return await NotionZettelClient(
             settings,
             access_token=connection.access_token,
             database_id=connection.database_id,
-        ).fetch_zettels()
+        ).fetch_graph_data()
     except NotionConfigurationError as exc:
         raise HTTPException(
             status_code=404,
@@ -89,3 +95,14 @@ async def _fetch_zettels_from_notion(settings, cache: GraphCache) -> list[Zettel
         ) from exc
     except HTTPError as exc:
         raise HTTPException(status_code=502, detail=f"Notion API request failed: {exc}") from exc
+
+
+def _build_graph(settings, zettels: list[Zettel], tags: list[TagNode]) -> GraphResponse:
+    return build_graph(
+        zettels,
+        tags,
+        dense_tag_node_cap=settings.dense_tag_node_cap,
+        enable_exact_tag_edges=settings.enable_exact_tag_edges,
+        enable_hierarchical_tag_edges=settings.enable_hierarchical_tag_edges,
+        enable_related_tag_edges=settings.enable_related_tag_edges,
+    )
