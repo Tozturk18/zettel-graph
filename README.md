@@ -75,7 +75,7 @@ pip install -r requirements.txt
 cp .env.example .env
 ```
 
-Create a public Notion connection in the Notion Creator dashboard and add this redirect URI:
+Create a public Notion connection in the [Notion Creator dashboard](https://www.notion.so/profile/integrations/oauth) and add this redirect URI:
 
 ```text
 http://localhost:8000/api/auth/notion/callback
